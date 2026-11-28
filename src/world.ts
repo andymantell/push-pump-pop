@@ -41,6 +41,7 @@ const TUFTS: Record<string, { kind: 'grass' | 'pebbles'; flowers?: number[] }> =
   volcano: { kind: 'pebbles' },
   moon: { kind: 'pebbles' },
   mine: { kind: 'pebbles' },
+  rooftops: { kind: 'pebbles' },
 };
 
 function rng(seed: number) {
@@ -733,6 +734,7 @@ export class World {
   private particleKind: ParticleLook | null = null;
   private particleStride = 1;
   private clouds = new THREE.Group();
+  private cloudTime = 0;
   /** Things on the sky (stars, aurora) that barely move as the camera goes by. */
   private sky = new THREE.Group();
   private rand: () => number;
@@ -3072,7 +3074,9 @@ export class World {
       const w = Math.exp(-j.t * 6) * Math.sin(j.t * 38);
       j.mesh.scale.set(1 + w * 0.12, 1 - w * 0.4, 1 + w * 0.08);
     }
-    this.clouds.position.x = camX * 0.6;
+    // Clouds drift slowly to and fro on the wind.
+    this.cloudTime += dt;
+    this.clouds.position.x = camX * 0.6 + Math.sin(this.cloudTime * 0.012) * 30;
     this.sky.position.set(camX * 0.9, camY, 0);
     // The sky slides along a little slower than the camera, so the light on the sea leans to
     // stay on the line from you to the sun.
