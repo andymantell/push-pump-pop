@@ -2197,6 +2197,19 @@ export class World {
           w.position.set(r() * (len + 100) - 50, tr.minY - 2.95, -30 - r() * 60);
           far.add(w);
         }
+        {
+          // More wave crests further out, thinning towards the horizon, all in one mesh.
+          const wr = rng(4321), wp: number[] = [];
+          for (let i = 0; i < len * 0.7; i++) {
+            const f = Math.pow(wr(), 1.6), z = -95 - f * 190, x = wr() * (len + 300) - 150;
+            const hw = (1.5 + wr() * 3) * (1 + f), hd = 0.2 + f * 0.5, y = tr.minY - 2.95;
+            wp.push(x - hw, y, z - hd, x - hw, y, z + hd, x + hw, y, z + hd, x - hw, y, z - hd, x + hw, y, z + hd, x + hw, y, z - hd);
+          }
+          const wg = new THREE.BufferGeometry();
+          wg.setAttribute('position', new THREE.Float32BufferAttribute(wp, 3));
+          far.add(new THREE.Mesh(wg, new THREE.MeshBasicMaterial({ color: b.farColors[1], transparent: true, opacity: 0.6, depthWrite: false })));
+        }
+        this.seaLevel = tr.minY - 3;
         break;
       }
       case 'harbour': {
@@ -2519,6 +2532,8 @@ export class World {
         this.sky.add(moon);
       }
     }
+    // Moonlight glittering on the sea.
+    if (b.stars && !b.bigMoon && !b.earth && this.seaLevel !== null) this.buildGlitter(-60, new THREE.Color(0xfff6dc), 0.4);
     if (this.sunny()) {
       // The sun itself, where the light comes from: a disc with a soft glow, low and big late in the day.
       const sp = b.sunPos ?? [-9, 9, 5];
@@ -2533,6 +2548,7 @@ export class World {
       glow.scale.setScalar(rad * (9 + low * 5));
       glow.position.set(sx, sy, -331);
       this.sky.add(glow, disc);
+      if (this.seaLevel !== null) this.buildGlitter(sx, col, 0.55 + low * 0.3);
     }
     if (b.bigMoon) {
       // A huge orange harvest moon sitting low over the fields.
@@ -2595,6 +2611,31 @@ export class World {
     }
     this.noOutline(this.sky);
     this.group.add(this.sky);
+  }
+
+  private seaLevel: number | null = null;
+  private glitter: THREE.Mesh | null = null;
+  /**
+   * The sun's (or moon's) path of light across the sea: flecks in a column from the horizon
+   * towards you. `sx` is where the sun sits in the sky group. See update() for how it stays
+   * under the sun as the camera moves.
+   */
+  private buildGlitter(sx: number, color: THREE.Color, opacity: number) {
+    const r = rng(8642), p: number[] = [];
+    for (let i = 0; i < 170; i++) {
+      // f: 0 at your feet, 1 under the sun on the horizon.
+      const f = 0.08 + 0.92 * Math.pow(r(), 0.75), z = -330 * f;
+      const x = sx * f + (r() - 0.5) * 2 * (4 + (1 - f) * 7);
+      const hw = (0.7 + r() * 2) * (0.5 + f * 1.3), hd = 0.14 + f * 0.9;
+      p.push(x - hw, 0, z - hd, x - hw, 0, z + hd, x + hw, 0, z + hd, x - hw, 0, z - hd, x + hw, 0, z + hd, x + hw, 0, z - hd);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    m.matrixAutoUpdate = false;
+    m.frustumCulled = false;
+    this.glitter = m;
+    this.group.add(m);
   }
 
   /** A clear enough day (or evening) to see the sun in the sky. */
@@ -3010,6 +3051,10 @@ export class World {
     }
     this.clouds.position.x = camX * 0.6;
     this.sky.position.set(camX * 0.9, camY, 0);
+    // The sky slides along a little slower than the camera, so the light on the sea leans to
+    // stay on the line from you to the sun.
+    if (this.glitter) this.glitter.matrix.set(1, 0, (0.1 * camX) / 330, camX, 0, 1, 0, this.seaLevel! + 0.08, 0, 0, 1, 0, 0, 0, 0, 1);
+    if (this.glitter) this.glitter.matrixWorldNeedsUpdate = true;
     const p = this.particleKind;
     if (this.particles && p) {
       this.particles.position.set(camX, camY, 0);
