@@ -370,8 +370,7 @@ function play(trackId: string, seed: number, pumpOnly = false, legs = false, goa
     if (!airNames) {
       const pool = BIKE ? (['Whip', 'Tabletop', 'Turndown', 'Superman', 'No Footer', 'Can Can', 'No Hander', 'FS 180', 'BS 180'] as TrickName[])
         : SCOOT ? (['Tailwhip', 'Barspin', 'Heelwhip', 'Superman', 'No Footer', 'Can Can', 'X-Up', 'FS 180', 'BS 180'] as TrickName[])
-        // Off-road skates on the farm: grabs only.
-        : ROLL ? ((def.biome === 'farm' ? ['Mute', 'Japan', 'Safety', 'Stalefish', 'FS 180', 'BS 180'] : ['Flatspin', 'Misty Flip', 'Rocket Air', 'Mute', 'Japan', 'Safety', 'Stalefish', 'FS 180', 'BS 180']) as TrickName[])
+        : ROLL ? (['Flatspin', 'Misty Flip', 'Rocket Air', 'Mute', 'Japan', 'Safety', 'Stalefish', 'FS 180', 'BS 180'] as TrickName[])
         : (['Kickflip', 'Heelflip', 'Pop Shove-it', 'Indy', 'Melon', 'Nosegrab', 'Tailgrab', 'FS 180', 'BS 180'] as TrickName[])
           .map((n) => (def.biome === 'snow' || def.biome === 'farm' ? ({ Kickflip: 'BS Shifty', Heelflip: 'FS Shifty', 'Pop Shove-it': 'Tuck Knee' } as Record<string, TrickName>)[n] ?? n : n));
       switch (g.kind) {

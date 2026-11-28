@@ -618,8 +618,7 @@ export class Rider {
       return;
     }
     if (this.opts.scooter && dir !== 'up') { this.whipSwipe(dir); return; }
-    // Off-road skates on the farm's dirt: grabs only, no flips.
-    const name = combo ?? (this.opts.scooter ? 'Bunny Hop' : this.opts.roller ? (this.opts.mountain ? 'Jump' : SWIPE_TRICK_SKATES[dir]) : (this.opts.mtb ? SWIPE_TRICK_BIKE : this.opts.snow || this.opts.mountain ? SWIPE_TRICK_SNOW : SWIPE_TRICK)[dir]);
+    const name = combo ?? (this.opts.scooter ? 'Bunny Hop' : this.opts.roller ? SWIPE_TRICK_SKATES[dir] : (this.opts.mtb ? SWIPE_TRICK_BIKE : this.opts.snow || this.opts.mountain ? SWIPE_TRICK_SNOW : SWIPE_TRICK)[dir]);
     if (!name) return;
     const hop = TRICKS[name].axis === 'none';
     const canPop = this.grounded || this.grind !== null || (!this.inPipe && this.timeSinceGround < COYOTE_TIME && !this.ollied);

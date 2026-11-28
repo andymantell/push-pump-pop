@@ -291,7 +291,7 @@ function loadTrack(d: TrackDef) {
   const isPipe = d.kind === 'pipe', isMega = d.kind === 'mega';
   const snow = d.biome === 'snow';
   const scoot = ride === 'scooter', bike = ride === 'mtb', skates = ride === 'roller';
-  // Bound in on a mountain board down the farm's dirt tracks: grabs instead of flips. Off-road skates too.
+  // Bound in on a mountain board down the farm's dirt tracks: grabs instead of flips. Off-road skates there keep all their tricks.
   const mountain = d.biome === 'farm' && (ride === 'skate' || skates);
   // Mega ramps are smooth and fast.
   rider.opts = { friction: isMega ? 0.6 : b.friction, maxSpeed: isPipe ? 12.5 : isMega ? 22 : b.maxSpeed, pipe: isPipe, mega: isMega, snow: snow && !bike, mountain, scooter: scoot, roller: skates, mtb: bike, gravity: b.gravity };
