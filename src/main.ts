@@ -29,6 +29,7 @@ import { Quality, Setting, SETTINGS } from './quality';
 import { Wardrobe, loadLook, setColours } from './look';
 import { Customiser } from './customiser';
 import { Gamepad } from './gamepad';
+import { Fx } from './fx';
 
 const $ = (id: string) => document.getElementById(id)!;
 const progress = new Progress(TRACKS, BIOME_ORDER, (() => { try { return localStorage; } catch { return null; } })(), WORLDS[MTB_WORLD]?.slice(0, 1) ?? []);
@@ -61,6 +62,8 @@ sun.shadow.normalBias = 0.03;
 sun.shadow.intensity = 1;
 scene.add(sun);
 const lampLights = new LampLights(scene);
+const fx = new Fx();
+scene.add(fx.mesh);
 scene.add(sun.target);
 
 /** Draw at the current quality level, see quality.ts. */
@@ -156,6 +159,7 @@ const rider = new Rider(track, {
   loop(done) { if (!done) sound.enterLoop(); },
   land({ airTime, smooth, peakY }) {
     sound.land(airTime);
+    fx.land(rider.x, rider.y, rider.v, airTime);
     chal.land(rider.x);
     // Coming down backwards on a scooter or a bike.
     if (ride !== 'skate' && rider.backwards && !rider.bailing) score.addBonus('Fakie', 100);
@@ -284,6 +288,7 @@ function loadTrack(d: TrackDef) {
     world.setParticles(quality.current.particles);
     scene.add(world.group);
   }
+  fx.setGround(world.biome.top.base);
   // Building a track and compiling its shaders makes the first frames slow.
   quality.hold(2);
   const b = BIOMES[d.biome];
@@ -835,6 +840,8 @@ function frame(now: number) {
   sound.update(dt, rider, moved || (state === 'playing' && rider.perched), state === 'playing' || state === 'finished' ? 1 : 0.5);
 
   figure().update(dt, rider, (x) => track.height(x), (x) => track.slope(x));
+  if (moved && rider.grind) fx.grind(dt, rider.x, rider.y, rider.v);
+  fx.update(dt);
   updateCamera(dt);
   // The camera itself, so scenery tied to the sky also follows a camera set by hand.
   world.update(dt, camera.position.x, camera.position.y - 1.2);
@@ -890,7 +897,7 @@ requestAnimationFrame(frame);
 
 // Handy for automated play testing.
 (window as unknown as { __game: unknown }).__game = {
-  rider, score, skater, scooter, roller, mtb, world: () => world, replays, get ride() { return ride; }, setRide, progress, sound, start, watchReplay, get player() { return player; }, openSelect, loseLife, TRACKS, get track() { return track; }, get state() { return state; },
+  rider, score, skater, scooter, roller, mtb, fx, world: () => world, replays, get ride() { return ride; }, setRide, progress, sound, start, watchReplay, get player() { return player; }, openSelect, loseLife, TRACKS, get track() { return track; }, get state() { return state; },
   quality,
   setCamera(pos: number[] | null, look: number[] = []) { camOverride = pos ? { pos, look } : null; },
 };
