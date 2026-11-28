@@ -1926,15 +1926,31 @@ export class World {
     /** A material that ignores the fog, tinted part way towards it instead. */
     const hazed = (c: number, amt: number) => toon(new THREE.Color(c).lerp(fog, Math.min(0.85, amt + (b.haze ?? 0))).getHex(), { fog: false });
     switch (b.far) {
-      case 'hills':
+      case 'hills': {
+        // Far hills fade into the haze towards their feet, so each ridge stands out from the one
+        // behind it. One shared dome per colour, painted top to bottom.
+        const white = toon(0xffffff, { vertexColors: true });
+        const domes = b.farColors.slice(0, 2).map((c) => {
+          const g = new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+          const gp = g.getAttribute('position'), gc = new Float32Array(gp.count * 3);
+          const top = new THREE.Color(c), low = top.clone().lerp(fog, 0.55), cc = new THREE.Color();
+          for (let k = 0; k < gp.count; k++) {
+            const t = Math.min(1, gp.getY(k) / 0.75);
+            cc.copy(low).lerp(top, t * t * (3 - 2 * t));
+            gc.set([cc.r, cc.g, cc.b], k * 3);
+          }
+          g.setAttribute('color', new THREE.BufferAttribute(gc, 3));
+          return g;
+        });
         for (let i = 0; i * 22 < len + 120; i++) {
           const rad = 30 + (i * 37) % 25;
-          const s = new THREE.Mesh(new THREE.SphereGeometry(rad, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(b.farColors[i % 2]));
-          s.scale.y = 0.45;
+          const s = new THREE.Mesh(domes[i % 2], white);
+          s.scale.set(rad, rad * 0.45, rad);
           s.position.set(i * 22 - 40, tr.minY - 2, -120 - (i % 3) * 15);
           far.add(s);
         }
         break;
+      }
       case 'hollow': {
         // Dark rolling hills with bare trees on the skyline and a crooked castle far off.
         const dark = mat(0x1c1830);
@@ -2529,7 +2545,14 @@ export class World {
       if (!b.bigMoon && !b.earth) {
         const moon = new THREE.Mesh(new THREE.CircleGeometry(9, 32), new THREE.MeshBasicMaterial({ color: 0xfff6dc, fog: false }));
         moon.position.set(-60, 44, -320);
-        this.sky.add(moon);
+        // A faint ring of moonlight round it.
+        const ring = new THREE.Sprite(sunGlowMaterial(new THREE.Color(0xb8c8ff), 0.75));
+        ring.scale.setScalar(70);
+        ring.position.set(-60, 44, -321);
+        (moon.material as THREE.Material).transparent = true;
+        (moon.material as THREE.Material).depthWrite = false;
+        moon.renderOrder = 1;
+        this.sky.add(ring, moon);
       }
     }
     // Moonlight glittering on the sea.
