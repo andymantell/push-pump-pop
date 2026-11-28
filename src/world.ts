@@ -20,6 +20,29 @@ function canvasTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D)
   return t;
 }
 
+const UP = new THREE.Vector3(0, 1, 0), WHITE = new THREE.Color(0xffffff);
+/** What grows or lies on the ground in each world, see buildTufts. Bare where a world isn't listed (roofs, quays, snow). */
+const TUFTS: Record<string, { kind: 'grass' | 'pebbles'; flowers?: number[] }> = {
+  park: { kind: 'grass', flowers: [0xffffff, 0xffe04a, 0xff9ac0] },
+  jungle: { kind: 'grass', flowers: [0xff5040, 0xffd040] },
+  farm: { kind: 'grass', flowers: [0xffe04a, 0xffffff] },
+  candy: { kind: 'grass', flowers: [0xff7ab0, 0xffffff, 0xffe04a] },
+  haunted: { kind: 'grass' },
+  funfair: { kind: 'grass', flowers: [0xffffff, 0xffe04a] },
+  dino: { kind: 'grass', flowers: [0xff8a3a, 0xffe04a] },
+  sky: { kind: 'grass', flowers: [0xffffff, 0xff9ac0, 0x9ab0ff] },
+  'dh-urban': { kind: 'grass', flowers: [0xff5a8a, 0xffe04a] },
+  'dh-mud': { kind: 'grass' },
+  'dh-rocky': { kind: 'grass', flowers: [0xffffff, 0xb08aff] },
+  'dh-shore': { kind: 'grass' },
+  beach: { kind: 'pebbles' },
+  pirate: { kind: 'pebbles' },
+  desert: { kind: 'pebbles' },
+  volcano: { kind: 'pebbles' },
+  moon: { kind: 'pebbles' },
+  mine: { kind: 'pebbles' },
+};
+
 function rng(seed: number) {
   let s = seed >>> 0 || 1;
   return () => {
@@ -83,7 +106,8 @@ function surfaceTexture(s: Surface): THREE.CanvasTexture {
           c.beginPath();
           const y = r() * 256;
           c.moveTo(0, y);
-          for (let x = 0; x <= 256; x += 32) c.lineTo(x, y + (r() - 0.5) * 20);
+          // Ends level with the start, so the cracks carry on across the tile's edge.
+          for (let x = 32; x <= 256; x += 32) c.lineTo(x, x === 256 ? y : y + (r() - 0.5) * 20);
           c.stroke();
         }
         break;
@@ -638,6 +662,22 @@ function haloMaterial(): THREE.SpriteMaterial {
   return halo;
 }
 
+let glowTex: THREE.CanvasTexture | null = null;
+/** The soft glow round the sun, in the sun's colour. */
+function sunGlowMaterial(color: THREE.Color, opacity: number): THREE.SpriteMaterial {
+  glowTex ??= canvasTexture(128, 128, (c) => {
+    const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.12, 'rgba(255,255,255,0.55)');
+    g.addColorStop(0.35, 'rgba(255,255,255,0.18)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, 128, 128);
+  });
+  glowTex.wrapS = glowTex.wrapT = THREE.ClampToEdgeWrapping;
+  return new THREE.SpriteMaterial({ map: glowTex, color, opacity, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+}
+
 let blob: THREE.MeshBasicMaterial | null = null;
 /** A soft round shadow, darkest in the middle. */
 function blobMaterial(): THREE.MeshBasicMaterial {
@@ -730,9 +770,87 @@ export class World {
     this.buildFar();
     this.placeLandmarks(seed);
     this.buildProps();
+    this.buildTufts();
     this.buildSigns();
     this.buildFinish();
     this.buildSky();
+  }
+
+  /**
+   * Small stuff on the ground behind the track, so it isn't one flat colour: tufts of grass with
+   * the odd flower, or pebbles on sand and rock. Thickest close to the track, where you can see
+   * it. All one mesh, a few thousand triangles, so it costs next to nothing to draw.
+   */
+  private buildTufts() {
+    const b = this.biome;
+    const style = TUFTS[b.id];
+    if (!style) return;
+    const r = rng(hashString('tufts' + b.id) + Math.round(this.track.length));
+    const [c1, c2, c3] = b.ground.map((c) => new THREE.Color(c));
+    const pos: number[] = [], col: number[] = [], nor: number[] = [];
+    const tri = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, cx: number, cy: number, cz: number, ca: THREE.Color, cb: THREE.Color, cc: THREE.Color, n?: THREE.Vector3) => {
+      pos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+      col.push(ca.r, ca.g, ca.b, cb.r, cb.g, cb.b, cc.r, cc.g, cc.b);
+      // Blades are lit like the ground they grow from (as if facing up), so they never go dark.
+      const nn = n ?? UP;
+      for (let k = 0; k < 3; k++) nor.push(nn.x, nn.y, nn.z);
+    };
+    const tip = new THREE.Color(), root = new THREE.Color(), tmp = new THREE.Color();
+    const va = new THREE.Vector3(), vb = new THREE.Vector3(), vn = new THREE.Vector3();
+    const end = this.track.length + 10;
+    const free = (x: number, z: number) => !this.nearRavine(x, z, 0.5)
+      && !this.clearings.some((c) => Math.abs(x - c.x) < c.r && Math.abs(z - c.z) < c.r);
+    for (let cx = -12; cx < end; cx += 0.7 + r() * 1.3) {
+      // Clumps, more of them near the track.
+      const cz = -1.75 - Math.pow(r(), 1.7) * 13;
+      const n = 2 + Math.floor(r() * 4);
+      for (let i = 0; i < n; i++) {
+        const x = cx + (r() - 0.5) * 1.4, z = Math.min(-1.7, cz + (r() - 0.5) * 1.2);
+        if (!free(x, z)) continue;
+        const y = this.groundY(x, z) - 0.01;
+        const size = 0.75 + r() * 0.6;
+        if (style.kind === 'grass') {
+          root.copy(c2).multiplyScalar(0.8);
+          tip.copy(c3).lerp(c1, r() * 0.5).multiplyScalar(1.08);
+          const blades = 3 + Math.floor(r() * 2);
+          for (let k = 0; k < blades; k++) {
+            const lean = (k - (blades - 1) / 2) * 0.11 + (r() - 0.5) * 0.05;
+            const h = (0.22 + r() * 0.2) * size, w = 0.05 * size;
+            const bx = x + lean * 0.5, bz = z + k * 0.01;
+            tri(bx - w, y, bz, bx + w, y, bz, bx + lean * 1.6, y + h, bz, root, root, tip);
+          }
+          if (style.flowers && r() < 0.16) {
+            const fc = tmp.setHex(style.flowers[Math.floor(r() * style.flowers.length)]).clone();
+            const fy = y + (0.3 + r() * 0.12) * size, fx = x + (r() - 0.5) * 0.1, d = 0.075 * size, fz = z + 0.06;
+            tri(fx - 0.012, y, fz, fx + 0.012, y, fz, fx, fy, fz, root, root, tip);
+            tri(fx - d, fy, fz, fx, fy - d, fz, fx + d, fy, fz, fc, fc, fc);
+            tri(fx - d, fy, fz, fx + d, fy, fz, fx, fy + d, fz, fc, fc, fc);
+          }
+        } else {
+          // A pebble: a squat little pyramid with a flat top, lighter on top than round the sides.
+          const w = (0.09 + r() * 0.15) * size, h = w * (0.5 + r() * 0.3), a0 = r() * 6.28;
+          root.copy(c2).multiplyScalar(0.78 + r() * 0.12);
+          tip.copy(c3).lerp(WHITE, 0.1 + r() * 0.15);
+          const sides = 5;
+          for (let k = 0; k < sides; k++) {
+            const a = a0 + (k / sides) * 6.283, a2 = a0 + ((k + 1) / sides) * 6.283;
+            const x0 = x + Math.cos(a) * w, z0 = z + Math.sin(a) * w * 0.8, x1 = x + Math.cos(a2) * w, z1 = z + Math.sin(a2) * w * 0.8;
+            va.set(x1 - x0, 0, z1 - z0); vb.set(x - x0, h, z - z0);
+            vn.crossVectors(vb, va).normalize();
+            if (vn.y < 0) vn.negate();
+            tri(x0, y, z0, x1, y, z1, x, y + h, z, root, root, tip, vn.clone());
+          }
+        }
+      }
+    }
+    if (!pos.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    const m = new THREE.Mesh(g, toon(0xffffff, { vertexColors: true, side: THREE.DoubleSide }));
+    m.receiveShadow = true;
+    this.group.add(m);
   }
 
   /** Lava, jack-o'-lantern faces, goo and crystals always glow; lamps and windows only when the mood turns them on. The models'
@@ -891,15 +1009,19 @@ export class World {
     const z0 = TRACK_W / 2;
 
     const top = new Float32Array(n * 2 * 3), topUv = new Float32Array(n * 2 * 2);
-    const front = new Float32Array(n * 2 * 3), frontUv = new Float32Array(n * 2 * 2);
+    // The front face darkens with depth, so the bright riding line stands out and the bottom of
+    // the screen sits back. Three rows of vertices: the lip, a few metres down, and the bottom.
+    const front = new Float32Array(n * 3 * 3), frontUv = new Float32Array(n * 3 * 2), frontCol = new Float32Array(n * 3 * 3);
+    const FADE = 7, SHADE = [1, 0.74, 0.6];
     const band = new Float32Array(n * 2 * 3);
     const edge = new Float32Array(n * 2 * 3);
     for (let i = 0; i < n; i++) {
       const x = i * DX, y = tr.heights[i];
       top.set([x, y, z0, x, y, -z0], i * 6);
       topUv.set([x / 3, 0, x / 3, 1], i * 4);
-      front.set([x, y - 0.12, z0, x, base, z0], i * 6);
-      frontUv.set([x / 4, (y - 0.12) / 4, x / 4, base / 4], i * 4);
+      front.set([x, y - 0.12, z0, x, y - FADE, z0, x, base, z0], i * 9);
+      frontUv.set([x / 4, (y - 0.12) / 4, x / 4, (y - FADE) / 4, x / 4, base / 4], i * 6);
+      for (let k = 0; k < 3; k++) frontCol.fill(SHADE[k], i * 9 + k * 3, i * 9 + k * 3 + 3);
       band.set([x, y + 0.001, z0 + 0.005, x, y - 0.12, z0 + 0.005], i * 6);
       edge.set([x, y + 0.002, z0 + 0.01, x, y - 0.025, z0 + 0.01], i * 6);
     }
@@ -919,9 +1041,20 @@ export class World {
     };
     this.topMat = toon(0xffffff, { map: surfaceTexture(this.biome.top) });
     this.frontMat = toon(0xffffff, { map: surfaceTexture(this.biome.front) });
+    const frontGeo = new THREE.BufferGeometry();
+    frontGeo.setAttribute('position', new THREE.BufferAttribute(front, 3));
+    frontGeo.setAttribute('uv', new THREE.BufferAttribute(frontUv, 2));
+    frontGeo.setAttribute('color', new THREE.BufferAttribute(frontCol, 3));
+    const fi: number[] = [];
+    for (let i = 0; i < n - 1; i++) for (let k = 0; k < 2; k++) {
+      const a = i * 3 + k, b = a + 1, c = a + 3, d = a + 4;
+      fi.push(a, b, c, b, d, c);
+    }
+    frontGeo.setIndex(fi);
+    frontGeo.computeVertexNormals();
     const meshes = [
       new THREE.Mesh(mk(top, topUv, false), this.topMat),
-      new THREE.Mesh(mk(front, frontUv), this.frontMat),
+      new THREE.Mesh(frontGeo, toon(0xffffff, { map: (this.frontMat as THREE.MeshToonMaterial).map, vertexColors: true })),
       new THREE.Mesh(mk(band, null), toon(this.biome.band)),
       new THREE.Mesh(mk(edge, null), new THREE.MeshBasicMaterial({ color: 0x2b2420 })),
     ];
@@ -1746,6 +1879,8 @@ export class World {
           if (rv.w > 0.97) tmp.copy(floor).lerp(shade, 0.15);
           else tmp.lerp(wall, Math.min(1, rv.w * 4)).lerp(shade, drop * 0.45);
         }
+        // A little darker right behind the track, like the shade at the foot of a wall.
+        else if (j < 2) tmp.multiplyScalar(j ? 0.95 : 0.84);
         col.set([tmp.r, tmp.g, tmp.b], k);
       }
     }
@@ -2301,17 +2436,36 @@ export class World {
     this.group.add(far);
 
     if (b.clouds !== null) {
-      const cm = new THREE.MeshToonMaterial({ color: b.clouds });
+      // Clouds shade themselves: bright on top, fading to a soft shadow in the sky's own colour
+      // underneath. No lighting to work out, so they're cheaper to draw than before as well.
+      const cm = new THREE.MeshBasicMaterial({ vertexColors: true });
       cm.userData.outlineParameters = { visible: false };
+      const cloudTop = new THREE.Color(b.clouds), cloudLow = cloudTop.clone().multiplyScalar(0.78).lerp(new THREE.Color(b.sky[1]), 0.3);
       const n = b.cloudCount ?? 24;
+      // No two clouds alike: three to five puffs, biggest in the middle, with flattish bottoms.
+      // (Its own random numbers, so the scenery after it stays where it was.)
+      const cr = rng(977);
+      const puffGeo = new THREE.SphereGeometry(1, 14, 10);
+      const pp = puffGeo.getAttribute('position'), pc = new Float32Array(pp.count * 3), shade = new THREE.Color();
+      for (let i = 0; i < pp.count; i++) {
+        const t = Math.max(0, Math.min(1, (pp.getY(i) + 0.55) / 0.9));
+        shade.copy(cloudLow).lerp(cloudTop, t * t * (3 - 2 * t));
+        pc.set([shade.r, shade.g, shade.b], i * 3);
+      }
+      puffGeo.setAttribute('color', new THREE.BufferAttribute(pc, 3));
       for (let i = 0; i < n; i++) {
         const c = new THREE.Group();
-        for (let j = 0; j < 4; j++) {
-          const s = new THREE.Mesh(new THREE.SphereGeometry(2 + (j % 2), 10, 8), cm);
-          s.position.set(j * 2.2 - 3, (j % 2) * 0.8, 0);
+        const puffs = 3 + Math.floor(cr() * 3);
+        for (let j = 0; j < puffs; j++) {
+          const mid = 1 - Math.abs(j - (puffs - 1) / 2) / puffs;
+          const rad = (1.5 + mid * 1.6) * (0.85 + cr() * 0.3);
+          const s = new THREE.Mesh(puffGeo, cm);
+          s.scale.set(rad * 1.15, rad * 0.9, rad);
+          s.position.set((j - (puffs - 1) / 2) * 2.3, rad * 0.55, (cr() - 0.5) * 1.5);
           c.add(s);
         }
-        c.position.set(i * (720 / n) - 20, tr.maxY + 14 + (i * 7) % 10, -90 - (i % 4) * 10);
+        c.scale.setScalar(0.75 + cr() * 0.7);
+        c.position.set(i * (720 / n) - 20 + (cr() - 0.5) * 8, tr.maxY + 14 + (i * 7) % 10, -90 - (i % 4) * 10);
         this.clouds.add(c);
       }
       this.group.add(this.clouds);
@@ -2364,6 +2518,21 @@ export class World {
         moon.position.set(-60, 44, -320);
         this.sky.add(moon);
       }
+    }
+    if (this.sunny()) {
+      // The sun itself, where the light comes from: a disc with a soft glow, low and big late in the day.
+      const sp = b.sunPos ?? [-9, 9, 5];
+      const low = Math.max(0, Math.min(1, (8 - sp[1]) / 5));
+      const col = new THREE.Color(b.sun[0]).lerp(new THREE.Color(0xffffff), 0.55 - low * 0.35);
+      const sx = Math.max(-80, Math.min(80, sp[0] * 6.5)), sy = Math.min(66, 14 + sp[1] * 5), rad = 6 + low * 4;
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(rad, 36), new THREE.MeshBasicMaterial({ color: col, fog: false, transparent: true, depthWrite: false }));
+      disc.position.set(sx, sy, -330);
+      // Drawn after its glow, so the glow's bright middle never shows round the edge.
+      disc.renderOrder = 1;
+      const glow = new THREE.Sprite(sunGlowMaterial(col, 0.5 + low * 0.25));
+      glow.scale.setScalar(rad * (9 + low * 5));
+      glow.position.set(sx, sy, -331);
+      this.sky.add(glow, disc);
     }
     if (b.bigMoon) {
       // A huge orange harvest moon sitting low over the fields.
@@ -2426,6 +2595,17 @@ export class World {
     }
     this.noOutline(this.sky);
     this.group.add(this.sky);
+  }
+
+  /** A clear enough day (or evening) to see the sun in the sky. */
+  private sunny(): boolean {
+    const b = this.biome;
+    if (b.stars || b.cave || b.earth || b.eruption || (b.haze ?? 0) >= 0.3 || (b.cloudCount ?? 24) > 30) return false;
+    if (b.particles && ['rain', 'snow', 'heavysnow', 'ash', 'dust', 'smog', 'embers'].includes(b.particles)) return false;
+    // Not under a dark or smoky sky.
+    const top = new THREE.Color(b.sky[0]), hsl = { h: 0, s: 0, l: 0 };
+    top.getHSL(hsl, THREE.SRGBColorSpace);
+    return hsl.l > 0.22 && hsl.s > 0.25;
   }
 
   /** Weighted pick from the biome's background props. */
