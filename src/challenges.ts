@@ -44,8 +44,8 @@ export type Challenge = { text: string } & (
   | { kind: 'pumps'; count: number }
   /** Clear these gaps (default: all of them), or `count` of them. */
   | { kind: 'gaps'; which?: number[]; count?: number }
-  /** An air off every kicker, with a trick in it that matches (default: anything, an ollie will do). */
-  | { kind: 'everyKicker'; match?: Match }
+  /** An air off every kicker (or just those from one spot to another), with a trick in it that matches (default: anything, an ollie will do). */
+  | { kind: 'everyKicker'; match?: Match; between?: [string, string] }
   /** Reach the finish without ever rolling backwards. */
   | { kind: 'climb' }
   | { kind: 'noLives' }
@@ -202,7 +202,7 @@ export class ChallengeRun {
       case 'loop': return of(this.counts[i], c.count ?? 1);
       case 'pumps': return of(this.pumps, c.count);
       case 'gaps': return of(this.gapsFor(c).filter((g) => this.passed.has(g)).length, c.count ?? this.gapsFor(c).length);
-      case 'everyKicker': return of(this.sets[i].size, this.kickers().length);
+      case 'everyKicker': return of(this.sets[i].size, this.kickers(c.between).length);
       case 'drops': return of(this.dropClears, c.count);
     }
     return null;
@@ -218,7 +218,11 @@ export class ChallengeRun {
     this.list.forEach((c, i) => { if (c.kind === kind && !this.done[i] && f(c, i)) this.complete(i); });
   }
 
-  private kickers() { return this.track.spots.map((s, i) => (s.tag === 'kicker' ? i : -1)).filter((i) => i >= 0); }
+  /** The kicker lips (spot indices), or just those from one spot to another. */
+  private kickers(between?: [string, string]) {
+    const [a, b] = between?.map((tag) => this.track.spots.find((s) => s.tag === tag)?.x ?? NaN) ?? [-Infinity, Infinity];
+    return this.track.spots.map((s, i) => (s.tag === 'kicker' && s.x >= a - 1 && s.x <= b + 1 ? i : -1)).filter((i) => i >= 0);
+  }
   private gapsFor(c: { which?: number[] }) {
     const n = this.track.pits.length;
     return c.which ? c.which.map((g) => (g < 0 ? n + g : g)) : [...Array(n).keys()];
@@ -420,8 +424,10 @@ export class ChallengeRun {
     if (names.some((n) => n !== 'Ollie' && n !== 'Bunny Hop')) for (const tag of a.spots) this.dropAirs.add(tag);
     this.each('bothAirs', () => this.dropAirs.has('kicker') && this.dropAirs.has('qp'));
     if (a.kicker >= 0) this.each('everyKicker', (c, i) => {
+      const want = this.kickers(c.between);
+      if (!want.includes(a.kicker)) return;
       if (c.match ? names.some((n) => matches(c.match, n)) : names.length > 0) this.sets[i].add(a.kicker);
-      return this.sets[i].size >= this.kickers().length;
+      return want.every((k) => this.sets[i].has(k));
     });
   }
 }

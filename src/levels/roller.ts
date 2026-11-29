@@ -72,7 +72,7 @@ export const ROLLER: Record<string, RollerTrack> = {
   'desert-10': { par: 49000, challenges: [{ text: 'Clear the final gap', kind: 'gaps', which: [-1] }, { text: 'Loop + 2 tricks combo', kind: 'combo', include: ['loop'], tricks: 3 }, { text: 'Score 49,000', kind: 'score', points: 49000 }] },
   'desert-mega': { par: 15500, challenges: [{ text: 'Clear the gap on all 3 drops', kind: 'drops', count: 3 }, { text: 'A trick on both airs of one drop', kind: 'bothAirs' }, { text: 'Score 15,500', kind: 'score', points: 15500 }] },
   // Jungle Ruins.
-  'jungle-1': { par: 62500, challenges: [{ text: 'Clear both river gaps', kind: 'gaps' }, { text: 'Trick off the 3 jumps in one combo', kind: 'combo', across: ['rhythm', 'rhythmend'] }, { text: 'Score 62,500', kind: 'score', points: 62500 }] },
+  'jungle-1': { par: 62500, challenges: [{ text: 'Clear both river gaps', kind: 'gaps' }, { text: 'Trick off all 3 jumps', kind: 'everyKicker', match: 'any', between: ['rhythm', 'rhythmend'] }, { text: 'Score 62,500', kind: 'score', points: 62500 }] },
   'jungle-2': { par: 32500, challenges: [{ text: 'Do 12 good pumps', kind: 'pumps', count: 12 }, { text: 'A trick on every kicker', kind: 'everyKicker', match: 'any' }, { text: 'Finish without losing a life', kind: 'noLives' }] },
   'jungle-3': { par: 48500, challenges: [{ text: 'Air trick off a step', kind: 'trick', match: 'skates', from: 'stairs' }, { text: 'Land a 4-trick combo', kind: 'combo', tricks: 4 }, { text: 'Score 48,500', kind: 'score', points: 48500 }] },
   'jungle-4': { par: 15000, challenges: [{ text: 'Clear every river gap', kind: 'gaps' }, { text: 'Grab over 3 gaps', kind: 'trick', match: 'grab', overGap: true, count: 3 }, { text: 'Finish without losing a life', kind: 'noLives' }] },
